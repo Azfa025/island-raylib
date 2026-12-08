@@ -1,0 +1,4 @@
+# Tested with Python 3.14.7 on Windows 11 (Intel UHD Graphics, OpenGL 3.3).
+# raylib 6.2 changes several C signatures; do not downgrade to 5.x.
+raylib==6.2.0.0
+numpy>=2.0,<3.0
