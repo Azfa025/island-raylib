@@ -87,9 +87,9 @@ class Simulation:
         for _ in range(steps):
             self.update(1.0 / fps)
 
-    def _palm_wind(self, position) -> np.ndarray:
-        """Adapter: the fluid field is 2-D (x, y); leaves supply a 3-D point."""
-        return self.fluid.wind_at(float(position[0]), float(position[1]))
+    def _palm_wind(self, positions) -> np.ndarray:
+        """Adapter: the fluid field is 2-D (x, y); the palm supplies 3-D points."""
+        return self.fluid.wind_at_many(positions[..., 0], positions[..., 1])
 
     # ----------------------------------------------------------------- metrics
     @property

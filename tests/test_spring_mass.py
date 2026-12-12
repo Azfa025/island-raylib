@@ -11,7 +11,8 @@ def calm_wind(_position):
 
 
 def gusty_wind(position):
-    phase = position[0] + position[2]
+    """Works for one point (SpringLeaf) and for arrays of points (PalmLeafSystem)."""
+    phase = position[..., 0:1] + position[..., 2:3]
     return np.array([2.4, 0.4, 1.3]) + 0.6 * np.sin(phase * 2.0)
 
 

@@ -18,13 +18,7 @@ import numpy as np
 from config import OceanConfig, Palette, WORLD
 from core.geometry import MeshData
 from core.mathx import smoothstep_array
-
-
-def _shore_radius_arr(theta: np.ndarray) -> np.ndarray:
-    return (WORLD.island_radius
-            + 0.40 * np.sin(3.0 * theta + 0.45)
-            + 0.25 * np.sin(5.0 * theta + 1.75)
-            + 0.13 * np.cos(7.0 * theta - 0.30))
+from core.terrain import shore_radius
 
 
 def wave_heights(x: np.ndarray, z: np.ndarray, time: float) -> np.ndarray:
@@ -61,8 +55,9 @@ class Ocean:
         # two triangles per quad, stored as a non-indexed soup: (a,b,c) and (a,c,d)
         tri_x = np.stack((ax, bx, cx, ax, cx, dx), axis=1)
         tri_z = np.stack((az, bz, cz, az, cz, dz), axis=1)
-        self.x = tri_x.ravel()
-        self.z = tri_z.ravel()
+        # float32 is plenty for drawing and makes the per-frame sines much faster
+        self.x = tri_x.ravel().astype(np.float32)
+        self.z = tri_z.ravel().astype(np.float32)
         self.r = np.hypot(self.x, self.z)
         self.theta = np.arctan2(self.z, self.x)
 
@@ -89,10 +84,10 @@ class Ocean:
     def _colour(self, h: np.ndarray) -> None:
         r = self.r
         theta = self.theta
-        shallow = np.array(Palette.SHALLOW_WATER, dtype=np.float64)
-        mid = np.array(Palette.MID_WATER, dtype=np.float64)
-        deep = np.array(Palette.DEEP_WATER, dtype=np.float64)
-        foam = np.array(Palette.FOAM, dtype=np.float64)
+        shallow = np.array(Palette.SHALLOW_WATER, dtype=np.float32)
+        mid = np.array(Palette.MID_WATER, dtype=np.float32)
+        deep = np.array(Palette.DEEP_WATER, dtype=np.float32)
+        foam = np.array(Palette.FOAM, dtype=np.float32)
 
         depth_t = smoothstep_array(6.4, 15.7, r)
         base = shallow[None, :] * (1.0 - depth_t[:, None]) + deep[None, :] * depth_t[:, None]
@@ -102,7 +97,7 @@ class Ocean:
         crest = np.clip((h - 0.025) / 0.09, 0.0, 1.0)[:, None]
         base = base * (1.0 - 0.18 * crest) + foam[None, :] * 0.18 * crest
 
-        shore = _shore_radius_arr(theta) * 0.715
+        shore = shore_radius(theta) * 0.715
         band = np.exp(-((r - shore - 0.22) / 0.34) ** 2)
         ripple = 0.5 + 0.5 * np.sin(5.2 * r - 2.2 * self.time + 1.25 * theta)
         surf = band * (0.18 + 0.82 * ripple) * 0.52
@@ -113,7 +108,7 @@ class Ocean:
 
         sparkle = np.clip(np.sin(2.9 * self.x + 2.1 * self.z - 2.4 * self.time) - 0.72,
                           0.0, 1.0)
-        base += sparkle[:, None] * np.array([30.0, 36.0, 34.0])
+        base += sparkle[:, None] * np.array([30.0, 36.0, 34.0], dtype=np.float32)
 
         rgb = np.clip(base, 0.0, 255.0).astype(np.uint8)
         self.colors[:, :3] = rgb

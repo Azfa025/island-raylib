@@ -26,6 +26,7 @@ from environment.beach import build_beach_mesh, build_diorama_base  # noqa: E402
 from environment.birds import build_bird_mesh  # noqa: E402
 from environment.campfire import build_smoke_puffs  # noqa: E402
 from environment.clouds import build_cloud_mesh  # noqa: E402
+from environment.grass import Grass  # noqa: E402
 from environment.palm import build_leaf_mesh  # noqa: E402
 from environment.ship import build_wake_mesh  # noqa: E402
 from core.camera import FlyCamera  # noqa: E402
@@ -296,7 +297,7 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=3.2)
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
-    parser.add_argument("--camera", type=str, default="-7,7.5,17,0,1.2,0",
+    parser.add_argument("--camera", type=str, default="-7.5,7.2,19,-1.6,3,0",
                         help="x,y,z,target_x,target_y,target_z")
     parser.add_argument("--fov", type=float, default=48.0)
     args = parser.parse_args()
@@ -321,15 +322,17 @@ def main() -> int:
     renderer.draw_mesh(build_diorama_base(config.world))
     renderer.draw_mesh(build_beach_mesh(config.world))
     renderer.draw_mesh(sim.ocean.mesh)
+    renderer.draw_mesh(Grass(config.world).mesh_at(sim.time, sim.fire_wind))
     renderer.draw_mesh(sim.campfire.mesh)
     flame_transform = np.eye(4)
     flame_transform[:3, 3] = sim.campfire.position
-    renderer.draw_mesh(sim.campfire.flame_mesh, flame_transform)
+    renderer.draw_mesh(sim.campfire.flame_mesh_at(sim.time, sim.fire_wind), flame_transform)
     renderer.draw_mesh(sim.palm.trunk_mesh)
     transform = np.eye(4)
     transform[:3, :3] = _rotation_matrix(sim.ship.yaw, sim.ship.pitch, sim.ship.roll)
     transform[:3, 3] = sim.ship.position
     renderer.draw_mesh(sim.ship.mesh, transform)
+    renderer.draw_mesh(sim.ship.cloth_mesh, transform)
     renderer.draw_mesh(build_cloud_mesh())
     renderer.draw_mesh(build_leaf_mesh(sim.palm))
     renderer.draw_mesh(build_bird_mesh(sim.flock, sim.time))

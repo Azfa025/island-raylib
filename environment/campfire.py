@@ -12,7 +12,7 @@ import math
 import numpy as np
 
 from config import Palette
-from core.geometry import MeshBuilder, MeshData
+from core.geometry import MeshBuilder, MeshData, displaced
 from core.terrain import campfire_surface
 
 
@@ -23,8 +23,17 @@ class Campfire:
         self.emit_origin = self.position + np.array([0.0, 0.24, 0.0])
         self.glow_position = self.position + np.array([0.0, 0.42, 0.0])
         self.mesh = build_campfire_mesh(self.position, seed)
-        self.flame_mesh = build_flame_mesh()
-        self.flicker_phase = 0.0
+        self._flame_rest = build_flame_mesh()
+
+    def flame_mesh_at(self, time: float, wind: np.ndarray) -> MeshData:
+        """Flames lick upwards: a travelling wave that grows with height."""
+        x, y, z = self._flame_rest.vertices.T
+        bend = y ** 1.5
+        offsets = np.zeros_like(self._flame_rest.vertices)
+        offsets[:, 0] = bend * (0.10 * np.sin(5.0 * y - 9.0 * time + 4.0 * x) + 0.16 * wind[0])
+        offsets[:, 1] = y * (0.12 * np.sin(8.0 * time + 9.0 * x) + 0.06 * np.sin(17.0 * time))
+        offsets[:, 2] = bend * 0.10 * np.sin(4.0 * y - 7.5 * time + 5.0 * z + 1.0)
+        return displaced(self._flame_rest, offsets)
 
 
 def build_campfire_mesh(position: np.ndarray, seed: int = 55) -> MeshData:
@@ -86,23 +95,31 @@ def build_campfire_mesh(position: np.ndarray, seed: int = 55) -> MeshData:
 
 
 def build_flame_mesh() -> MeshData:
-    """A small emissive low-poly flame core, drawn with alpha blending.
+    """Emissive flame tongues in local space (base at y=0), alpha blended.
 
-    The particle system supplies the licks, sparks and embers; this compact
-    mesh guarantees a readable purple flame silhouette even at a distance.
-    It is built in local space (base at y=0) and animated by the renderer.
+    The particle system supplies the licks, sparks and embers; this compact mesh
+    guarantees a readable purple silhouette even at a distance.  Each tongue is
+    a teardrop: a stack of cylinders whose radius follows `profile`.
     """
     builder = MeshBuilder()
-    flames = [
-        (0.00, 0.02, 0.00, 0.02, 2.00, 0.00, 0.34, Palette.FIRE_MID),
-        (0.20, 0.03, 0.10, 0.48, 1.42, 0.22, 0.25, Palette.FIRE_OUTER),
-        (-0.20, 0.03, 0.05, -0.42, 1.55, -0.08, 0.26, Palette.FIRE_MID),
-        (0.03, 0.03, -0.14, 0.08, 1.25, -0.28, 0.20, Palette.FIRE_CORE),
-        (-0.03, 0.02, 0.14, -0.10, 1.05, 0.30, 0.17, Palette.FIRE_CORE),
+    profile = (0.55, 0.95, 1.00, 0.84, 0.60, 0.36, 0.15, 0.0)
+    # x, z, height, radius, colour at the bottom, colour at the top, alpha
+    tongues = [
+        (0.00, 0.00, 1.75, 0.36, Palette.FIRE_MID, Palette.FIRE_OUTER, 120),
+        (0.22, 0.10, 1.20, 0.22, Palette.FIRE_MID, Palette.FIRE_OUTER, 130),
+        (-0.22, 0.06, 1.30, 0.23, Palette.FIRE_MID, Palette.FIRE_OUTER, 130),
+        (0.04, -0.22, 1.05, 0.20, Palette.FIRE_MID, Palette.FIRE_OUTER, 130),
+        (0.00, 0.02, 1.15, 0.22, Palette.FIRE_CORE, Palette.FIRE_MID, 170),
+        (0.00, 0.02, 0.70, 0.14, (255, 244, 255), Palette.FIRE_CORE, 220),
     ]
-    for bx, by, bz, tx, ty, tz, radius, color in flames:
-        builder.add_cylinder((bx, by, bz), (tx, ty, tz), radius, 0.012, 6,
-                             color, caps=False, shade=False)
+    steps = len(profile) - 1
+    for x, z, height, radius, low, high, alpha in tongues:
+        for i in range(steps):
+            blend = i / steps
+            rgb = np.array(low) * (1.0 - blend) + np.array(high) * blend
+            builder.add_cylinder((x, height * i / steps, z), (x, height * (i + 1) / steps, z),
+                                 radius * profile[i], radius * profile[i + 1], 9,
+                                 (*rgb, alpha), caps=False, shade=False)
     return builder.build()
 
 
