@@ -33,7 +33,7 @@ def smoothstep_array(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
     """Vectorised smoothstep used by per-frame mesh colouring."""
     if edge1 == edge0:
         return (np.asarray(x) >= edge0).astype(np.float64)
-    t = np.clip((np.asarray(x, dtype=np.float64) - edge0) / (edge1 - edge0), 0.0, 1.0)
+    t = np.clip((np.asarray(x) - edge0) / (edge1 - edge0), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
 
 

@@ -12,7 +12,7 @@ a layered rock diorama pedestal. All geometry is procedural and rendered as real
 
 ![Interactive diorama](docs/screenshot.png)
 
-*Actual raylib capture at 1280x720 (60 FPS, simulated HUD). A second,
+*Actual raylib capture at 1280x720. A second,
 headless software-rendered preview is in `docs/preview.png`.*
 
 ---
@@ -99,20 +99,22 @@ tests are in `core/camera.py` and `tests/test_camera.py`.
 
 ## 3. What is on screen
 
-* One prominent coconut palm with 13 spring-mass fronds, a curved trunk,
-  coconuts and two dried fronds.
-* One purple campfire: stone ring, charred logs, emissive coals, a low-poly
-  purple flame core, additive flame/spark/ember particles, and smoke generated
+* One prominent coconut palm with 19 spring-mass fronds (young upright ones in
+  the centre, two dry ones hanging at the bottom), fluttering leaflets, a ringed
+  trunk that sways, roots, ripe and green coconuts, and a moving shadow on the sand.
+* One purple campfire: stone ring, charred logs, emissive coals, licking
+  teardrop flames, additive flame/spark/ember particles, and smoke generated
   from the Eulerian fluid density.
 * One wooden sailing ship with a hull, deck, cabin, lantern, mast, boom,
-  billowing mainsail, jib, rigging, flag and a fading wake. It follows a closed
+  breathing mainsail and jib, rigging, waving flag and a fading wake. It follows a closed
   Catmull-Rom route with arc-length constant speed, tangent orientation and
   wave-driven pitch/roll/bobbing.
 * A flock of 26 boids with separation, alignment, cohesion, ship avoidance,
-  palm-crown avoidance, soft island bounds, and fluid wind response.
+  palm-crown avoidance, soft island bounds, and fluid wind response. The wings
+  have two joints and alternate between flapping and gliding.
 * Turquoise ocean with three analytic wave trains, depth tinting, shore foam,
   animated surf and a sandy diorama rim.
-* Golden sand, rocks, bushes, grass tufts, flowers, starfish, coconuts, driftwood
+* Golden sand, rocks, bushes, wind-blown grass tufts, flowers, starfish, coconuts, driftwood
   and low-poly clouds.
 * An on-screen debug HUD with every required measurement.
 
@@ -133,21 +135,22 @@ UAS/
     renderer.py               the only pyray file: 3D passes, effects, debug HUD
   modules/
     spline.py                 closed Catmull-Rom + cumulative arc-length LUT
-    spring_mass.py            single chain reference + batched 13-frond crown
+    spring_mass.py            single chain reference + batched 19-frond crown
     particles.py              pre-allocated NumPy particle pools
     boids.py                  Reynolds flock with obstacles and wind
     fluid.py                  stable-fluids grid, wind sampling, smoke source
   environment/
     beach.py                  terrain mesh, rocks, vegetation, diorama pedestal
     ocean.py                  animated non-indexed ocean mesh
-    palm.py                   trunk/coconut mesh and frond ribbon geometry
-    campfire.py               fire pit, flame core mesh, density -> smoke puffs
-    ship.py                   ship mesh, route, buoyancy, wake
+    palm.py                   swaying trunk, coconuts, frond geometry, palm shadow
+    grass.py                  grass tufts bending with the wind
+    campfire.py               fire pit, animated flames, density -> smoke puffs
+    ship.py                   ship mesh, moving sails/flag, route, buoyancy, wake
     birds.py                  batched low-poly bird triangles
     clouds.py                 distant cloud clusters
-  tests/                      44 unittest checks, no OpenGL required
+  tests/                      49 unittest checks, no OpenGL required
   tools/preview.py            NumPy software rasteriser
-  docs/screenshot.png         actual raylib capture (60 FPS HUD)
+  docs/screenshot.png         actual raylib capture
   docs/help.png               controls overlay
   docs/preview.png            offline software preview
   requirements.txt
@@ -160,7 +163,7 @@ UAS/
   import pyray. This is what lets the mathematics run under `unittest` and in
   `--headless` mode without a graphics device.
 * `core/renderer.py` is the single rendering boundary. It uploads static meshes
-  once and reuses pre-sized dynamic buffers for the ocean, fronds, birds.
+  once and reuses pre-sized dynamic buffers for everything that deforms.
 * `config.py` owns all tunable values. Behaviour is not hidden in magic
   constants inside update loops.
 * Every module exposes measurable state used by the HUD and headless report.
@@ -191,7 +194,15 @@ sampling the analytic ocean height at the bow, stern, port and starboard, plus a
 small smooth bobbing sine. The wake is a fading ribbon built from the recent
 stern trail. The unit test checks chord-length variation under 1%.
 
-### 5.2 Spring-mass palm fronds
+### 5.2 Spring-mass palm
+
+The palm stacks three motions, from slow to fast:
+
+1. **Trunk:** the crown offset `x` is one damped spring driven by the wind,
+   `x'' = -k x - c x' + gain * wind` (`k = 5`, `c = 0.7`). Every trunk vertex moves
+   by `x * (height / total height)^2`, like a beam clamped at the base.
+2. **Fronds:** spring-mass chains whose roots are carried by the trunk (below).
+3. **Leaflets:** a small travelling sine in `build_leaf_mesh`.
 
 Each frond is a chain of six movable point masses with a pinned root:
 
@@ -199,14 +210,20 @@ Each frond is a chain of six movable point masses with a pinned root:
 * bending springs between `i` and `i+2` (`k = 70`) that preserve the initial arc,
 * a torsional root spring (`k = 260`) that keeps the frond arch instead of
   letting it hinge straight down,
+* a weak shape-memory spring (`k = 16` at the stem, fading to the tip) that pulls
+  each mass back to the grown arch, so wind does not sweep the crown to one side,
 * gravity, viscous damping (`c = 1.45`), wind drag and turbulent flutter,
 * semi-implicit (symplectic) Euler with 3 substeps per 60 Hz frame.
 
-The crown is simulated as batched `(13 fronds, 7 nodes, 3)` arrays. Wind is
-sampled once per frame and reused by all substeps. Frond ribbon and leaflet
-triangles are rebuilt each frame from the mass positions; no per-frond Python
-objects are created in the geometry loop. Maximum displacement is reported in
-the HUD.
+The crown is simulated as batched `(19 fronds, 7 nodes, 3)` arrays. Wind is
+sampled once per frame and reused by all substeps. Fronds are placed with the
+golden angle, from youngest to oldest. Each frame a Catmull-Rom curve is drawn
+through the seven masses to get a smooth rib with 26 samples, and every sample
+carries a folded leaflet on both sides. Maximum displacement (relative to the
+swaying crown) is reported in the HUD.
+
+The palm shadow is the same geometry projected along the sun direction onto
+`island_height(x, z)`, so it moves with the leaves.
 
 ### 5.3 Particle system and boids
 
@@ -222,7 +239,8 @@ spawns three families:
 
 There are no Python particle objects and no allocation in the update loop.
 The final alpha/size are computed from the normalised age. A small emissive
-low-poly flame core mesh guarantees a readable purple silhouette at a distance.
+flame mesh, bent by a travelling wave that grows with height, guarantees a
+readable purple silhouette at a distance.
 The lifecycle test emits, disables emission, and verifies every particle dies
 within its lifetime.
 
@@ -333,20 +351,20 @@ A crosshair, title chip and compact control hint complete the overlay.
 
 ## 8. Performance
 
-Measured on this machine (Windows 11, Intel UHD Graphics, 1280x720, no MSAA):
+Measured on Windows 11, AMD Radeon integrated graphics, 1280x720, no MSAA:
 
-* Headless simulation: **4.59 ms/frame** over 480 steps
-  (fluid 0.92, palm 0.57, boids 0.42, ocean 2.40, particles 0.21, ship 0.06 ms;
+* Headless simulation: **6.72 ms/frame** over 480 steps
+  (fluid 1.88, palm 0.99, boids 0.94, ocean 2.33, particles 0.46, ship 0.11 ms;
   timings vary with host load).
-* Live window: **59-60 FPS**, frame time 16.7-17.0 ms, simulation 5.3 ms
-  (the HUD in `docs/screenshot.png` shows 60 FPS / 5.3 ms).
+* Live window: about 20-24 ms per frame (roughly 40-50 FPS), limited by the CPU.
 * Startup static mesh build is about 1.5 s.
 
 Optimisations used:
 
 * static geometry uploaded once to VBOs;
-* ocean, fronds and birds use pre-sized dynamic buffers (`update_mesh_buffer`);
-* batched frond simulation across all 13 fronds;
+* ocean, palm, birds, grass, sails and flames use pre-sized dynamic buffers (`update_mesh_buffer`);
+* batched frond simulation and wind sampling across all 19 fronds;
+* float32 arrays for per-frame ocean and frond geometry;
 * vectorised particles and boid pairwise math;
 * 56x28 fluid instead of 64x32, 48x24 ocean instead of 64x32;
 * MSAA disabled (4x MSAA was the main cause of frame-time loss on Intel UHD);
@@ -364,13 +382,14 @@ cd D:\Kuliah\animasi_komputer\UAS
 python -m unittest discover -s tests -v
 ```
 
-**44 tests pass** (about 5 s) and require no window or GPU:
+**49 tests pass** (about 5 s) and require no window or GPU:
 
 | Test file | What is checked |
 |---|---|
 | `test_spline.py` | interpolation of control points, closed seams, C1 tangent continuity, finite-difference tangent, approximately constant arc-length speed, open curves |
 | `test_camera.py` | full 3D W direction (including downward), diagonal normalization, dt scaling, strafe perpendicularity, Q/E world Y, boost, pitch clamp, yaw wrap, look-at |
 | `test_spring_mass.py` | connected chain, pinned root, stability under calm and strong wind, wind changes equilibrium, batched crown |
+| `test_palm.py` | trunk sway is bounded and keeps moving, fixed trunk base, fronds follow the crown, crown is not swept to one side, constant mesh size, shadow above the sand, fixed grass roots |
 | `test_particles.py` | emission, three families, finite state, flames rise, complete lifecycle, ring-buffer capacity |
 | `test_boids.py` | flock stability/polarisation, separation pushes apart, alignment turns headings, wind changes velocity, ship avoidance |
 | `test_fluid.py` | injection, smoke rise, pressure projection reduces divergence, 1200-step stability, low-frame-rate stability, directional wind, vectorised/scalar sampler agreement, dt accumulation |
@@ -410,7 +429,7 @@ implemented here.
   campfire smoke. Rendering it as depth-offset soft billboards gives a volumetric
   reading without pretending it is a full 3D Navier-Stokes solve.
 * Lighting is baked per vertex (Lambert + warm/cool tint); there are no real-time
-  shadow maps. Contact darkening around the palm and fire is baked into sand.
+  shadow maps. Only the palm casts a moving (planar projected) shadow. Contact darkening around the palm and fire is baked into sand.
 * Bird obstacle avoidance uses spheres and a vertical ship capsule, not triangle
   collision.
 * Fronds are independent spring chains; they do not collide with each other or

@@ -123,6 +123,12 @@ class MeshData:
                         None if self.indices is None else self.indices.copy())
 
 
+def displaced(mesh: MeshData, offsets: np.ndarray) -> MeshData:
+    """The same mesh with every vertex moved by `offsets` (cheap animation)."""
+    return MeshData((mesh.vertices + offsets).astype(np.float32),
+                    mesh.normals, mesh.colors)
+
+
 def concat_meshes(meshes: list[MeshData]) -> MeshData:
     """Merge non-indexed triangle soups into one static mesh."""
     meshes = [m for m in meshes if m.vertex_count > 0]

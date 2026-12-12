@@ -120,48 +120,19 @@ def build_beach_mesh(world: WorldConfig, seed: int = 31) -> MeshData:
                          detail=0, color_variation=0.10)
 
     # ------------------------------------------------------------- vegetation
-    grass_positions = []
-    attempts = 0
-    while len(grass_positions) < 64 and attempts < 800:
-        attempts += 1
-        angle = rng.uniform(0, math.tau)
-        r = rng.uniform(1.4, 4.35)
-        x, z = r * math.cos(angle), r * math.sin(angle)
-        h = island_height(x, z)
-        if h < 0.25:
-            continue
-        if math.hypot(x - palm_x, z - palm_z) < 0.65:
-            continue
-        if math.hypot(x - fire_x, z - fire_z) < 0.95:
-            continue
-        grass_positions.append((x, h, z))
-
-    for x, y, z in grass_positions:
-        blades = int(rng.integers(6, 11))
-        for _ in range(blades):
-            angle = rng.uniform(0, math.tau)
-            lean = rng.uniform(0.08, 0.26)
-            height = rng.uniform(0.16, 0.40)
-            dx, dz = math.cos(angle), math.sin(angle)
-            base = np.array([x + rng.uniform(-0.05, 0.05), y,
-                             z + rng.uniform(-0.05, 0.05)])
-            side = np.array([-dz, 0.0, dx]) * 0.022
-            tip = base + np.array([dx * lean, height, dz * lean])
-            color = Palette.GRASS_LIGHT if rng.random() < 0.55 else Palette.GRASS
-            builder.add_triangle(base - side, base + side, tip, jitter(color, 0.10, rng),
-                                 normal_hint=(dx * 0.2, 1.0, dz * 0.2))
-
     bush_positions = [(2.1, 0.9, 3.0), (-1.6, 0.0, 3.6), (-4.35, 0.0, 0.1),
                       (0.4, 0.0, -3.9), (3.4, 0.0, -1.0)]
     for bx, by, bz in bush_positions:
         ground = island_height(bx, bz)
-        for k in range(4):
-            ox = rng.uniform(-0.22, 0.22)
-            oz = rng.uniform(-0.22, 0.22)
+        # a ring of small leafy clumps around a taller, lighter one
+        for k in range(8):
+            ang, reach = k * math.tau / 7.0, (0.24 if k < 7 else 0.0)
+            size = rng.uniform(0.15, 0.21)
+            lift = 0.12 if k < 7 else 0.26
             builder.add_ellipsoid(
-                (bx + ox, ground + 0.14 + rng.uniform(0.0, 0.16), bz + oz),
-                (rng.uniform(0.16, 0.26), rng.uniform(0.13, 0.20), rng.uniform(0.16, 0.26)),
-                Palette.BUSH, segments=7, rings=4, color_jitter=0.10, rng=rng)
+                (bx + math.cos(ang) * reach, ground + lift, bz + math.sin(ang) * reach),
+                (size, size * 0.9, size), Palette.BUSH if k % 2 else Palette.GRASS,
+                segments=8, rings=5, color_jitter=0.16, rng=rng, yaw=ang)
         for _ in range(6):
             fx = bx + rng.uniform(-0.30, 0.30)
             fz = bz + rng.uniform(-0.30, 0.30)

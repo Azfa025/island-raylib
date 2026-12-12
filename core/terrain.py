@@ -10,38 +10,32 @@ import math
 import numpy as np
 
 from config import WORLD
-from core.mathx import smoothstep
+from core.mathx import smoothstep, smoothstep_array
 
 
-def shore_radius(theta: float) -> float:
+def shore_radius(theta):
     """Radius of the coastline for a given angle (stylised, low-frequency)."""
     base = WORLD.island_radius
     return (
         base
-        + 0.40 * math.sin(3.0 * theta + 0.45)
-        + 0.25 * math.sin(5.0 * theta + 1.75)
-        + 0.13 * math.cos(7.0 * theta - 0.30)
+        + 0.40 * np.sin(3.0 * theta + 0.45)
+        + 0.25 * np.sin(5.0 * theta + 1.75)
+        + 0.13 * np.cos(7.0 * theta - 0.30)
     )
 
 
-def island_height(x: float, z: float) -> float:
-    """Sand height.  Negative values are the submerged beach slope."""
-    r = math.hypot(x, z)
-    if r < 1e-9:
-        theta = 0.0
-    else:
-        theta = math.atan2(z, x)
-    radius = shore_radius(theta)
-    t = min(max(r / radius, 0.0), 1.0)
-    s = 1.0 - t
+def island_height(x, z):
+    """Sand height for scalars or arrays.  Negative values are under water."""
+    r = np.hypot(x, z)
+    s = 1.0 - np.clip(r / shore_radius(np.arctan2(z, x)), 0.0, 1.0)
 
-    height = -0.95 + 1.95 * smoothstep(0.0, 0.55, s)
+    height = -0.95 + 1.95 * smoothstep_array(0.0, 0.55, s)
 
     # Gentle dunes and a soft central mound; faded out below the waterline.
-    above = smoothstep(0.18, 0.55, s)
-    height += 0.085 * math.sin(1.30 * x + 0.70) * math.sin(1.05 * z - 0.40) * above
-    height += 0.10 * math.sin(0.55 * x - 1.15 * z + 2.10) * above
-    height += 0.16 * math.exp(-(r * r) / 9.0)
+    above = smoothstep_array(0.18, 0.55, s)
+    height = height + 0.085 * np.sin(1.30 * x + 0.70) * np.sin(1.05 * z - 0.40) * above
+    height = height + 0.10 * np.sin(0.55 * x - 1.15 * z + 2.10) * above
+    height = height + 0.16 * np.exp(-(r * r) / 9.0)
     return height
 
 

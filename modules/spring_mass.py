@@ -20,7 +20,6 @@ the fluid module drive the fronds without either module importing the other.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 
 import numpy as np
@@ -153,22 +152,20 @@ class SpringLeaf:
         self.max_speed = float(np.max(speeds)) if speeds.size else 0.0
 
 
-@dataclass
-class LeafLayout:
-    azimuth: float
-    length: float
-    upward: float
-    droop: float
-
-
 class PalmLeafSystem:
     """A crown of fronds simulated together with the same spring-mass model.
 
-    The equations are identical to :class:`SpringLeaf`; the state is stored as
-    ``(fronds, nodes, 3)`` arrays and every force is evaluated across all fronds
-    at once.  That keeps nine fronds affordable inside a 60 Hz frame while the
+    The equations are those of :class:`SpringLeaf` plus a weak "shape memory"
+    spring that pulls every mass back to the grown arch, so wind bends the crown
+    without sweeping it to one side.  The state is stored as ``(fronds, nodes, 3)``
+    arrays and every force is evaluated across all fronds at once; the
     single-chain class above remains the readable reference implementation.
+
+    Frond 0 is the youngest (short, upright, in the centre) and the last one is
+    the oldest (long and hanging), like a real coconut crown.
     """
+
+    GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))
 
     def __init__(self, crown, params: SpringConfig, count: int = 8,
                  seed: int = 1234) -> None:
@@ -179,7 +176,9 @@ class PalmLeafSystem:
         node_count = self.segments + 1
         rng = np.random.default_rng(seed)
 
+        self.ages = np.linspace(0.0, 1.0, self.count)
         self.roots = np.empty((self.count, 3), dtype=np.float64)
+        self.sides = np.empty((self.count, 3), dtype=np.float64)   # frond's left/right
         self.positions = np.empty((self.count, node_count, 3), dtype=np.float64)
         self.rest_positions = np.empty_like(self.positions)
         self.velocities = np.zeros_like(self.positions)
@@ -188,13 +187,15 @@ class PalmLeafSystem:
         self.phase = rng.uniform(0.0, math.tau, size=(self.count, node_count))
 
         for i in range(self.count):
-            azimuth = math.tau * i / self.count + rng.uniform(-0.16, 0.16)
+            age = i / max(self.count - 1, 1)
+            azimuth = i * self.GOLDEN_ANGLE + rng.uniform(-0.12, 0.12)
             outward = np.array([math.cos(azimuth), 0.0, math.sin(azimuth)])
-            root = self.crown + outward * 0.16 + np.array([0.0, rng.uniform(-0.10, 0.12), 0.0])
-            length = rng.uniform(3.15, 3.80)
+            root = self.crown + outward * 0.16 + np.array([0.0, 0.16 - 0.26 * age, 0.0])
+            length = (2.5 + 1.3 * math.sqrt(age)) * rng.uniform(0.94, 1.06)
             segment_length = length / self.segments
             chain = _initial_chain(root, outward, self.segments, segment_length,
-                                   rng.uniform(0.34, 0.55), rng.uniform(0.16, 0.22))
+                                   upward=1.9 - 2.1 * age, droop=0.30 - 0.08 * age)
+            self.sides[i] = np.cross(outward, (0.0, 1.0, 0.0))
             self.roots[i] = root
             self.positions[i] = chain
             self.rest_positions[i] = chain
@@ -204,22 +205,24 @@ class PalmLeafSystem:
         self.area = 1.0 - 0.42 * np.arange(node_count) / max(self.segments, 1)
         self.area[0] = 0.0
         self.area_col = self.area[None, :, None]
-        self.root_targets = self.crown[None, :] + (self.rest_positions[:, 1] - self.crown)
+        # shape memory is strongest at the stem and weakest at the tip
+        self.shape_gain = (params.shape_stiffness
+                           * (1.0 - 0.75 * np.arange(1, node_count) / self.segments))[None, :, None]
         self._turbulence = np.zeros_like(self.positions)
         self._displacement = 0.0
 
     # ------------------------------------------------------------------- update
-    def update(self, dt: float, wind_fn, time: float) -> None:
+    def update(self, dt: float, wind_fn, time: float, offset=(0.0, 0.0, 0.0)) -> None:
+        """Advance all fronds.
+
+        ``wind_fn`` maps an ``(..., 3)`` array of positions to wind vectors and
+        ``offset`` is how far the swaying trunk has carried the crown.
+        """
         if dt <= 0.0:
             return
         p = self.params
-        node_count = self.segments + 1
-
-        wind = np.empty_like(self.positions)
-        wind[:, 0] = 0.0
-        for i in range(self.count):
-            for j in range(1, node_count):
-                wind[i, j] = np.asarray(wind_fn(self.positions[i, j]), dtype=np.float64)
+        wind = wind_fn(self.positions)
+        target = self.rest_positions + np.asarray(offset, dtype=np.float64)
 
         phase = self.phase
         turb = self._turbulence
@@ -232,7 +235,8 @@ class PalmLeafSystem:
         for _ in range(substeps):
             force = np.zeros_like(self.positions)
             force[:, 1:, 1] += p.gravity
-            force[:, 1] += p.root_stiffness * (self.root_targets - self.positions[:, 1])
+            force[:, 1] += p.root_stiffness * (target[:, 1] - self.positions[:, 1])
+            force[:, 1:] += self.shape_gain * (target[:, 1:] - self.positions[:, 1:])
 
             delta = self.positions[:, 1:] - self.positions[:, :-1]
             dist = np.sqrt(np.einsum("lij,lij->li", delta, delta))
@@ -262,10 +266,10 @@ class PalmLeafSystem:
                 vel = self.velocities[:, 1:]
                 vel[too_fast] *= scale
             self.positions[:, 1:] += self.velocities[:, 1:] * h
-            self.positions[:, 0] = self.roots
+            self.positions[:, 0] = target[:, 0]
             self.velocities[:, 0] = 0.0
 
-        delta = self.positions[:, 1:] - self.rest_positions[:, 1:]
+        delta = self.positions[:, 1:] - target[:, 1:]
         self._displacement = float(np.max(np.sqrt(np.einsum("lij,lij->li", delta, delta))))
 
     @property
