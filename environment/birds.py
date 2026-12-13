@@ -11,6 +11,7 @@ import numpy as np
 
 from config import Palette
 from core.geometry import MeshData, shade_colors
+from core.mathx import smoothstep_array
 
 
 def build_bird_mesh(flock, time: float) -> MeshData:
@@ -31,7 +32,12 @@ def build_bird_mesh(flock, time: float) -> MeshData:
     up = np.cross(forward, right)
     up = up / np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-9)
 
-    flap = np.sin(time * 8.5 + np.asarray(flock.phases) + speed * 0.4)
+    phases = np.asarray(flock.phases)
+    beat = time * 8.5 + phases + speed * 0.4
+    # each bird alternates between flapping and gliding
+    effort = 0.25 + 0.75 * smoothstep_array(-0.5, 0.3, np.sin(0.7 * time + 3.0 * phases))
+    arm = 0.08 + 0.26 * effort * np.sin(beat)
+    hand = -0.04 + 0.34 * effort * np.sin(beat - 0.9)
     s = 0.46
 
     nose = pos + forward * (0.30 * s) + up * (0.01 * s)
@@ -44,7 +50,7 @@ def build_bird_mesh(flock, time: float) -> MeshData:
 
     body = np.array(Palette.BIRD_BODY, dtype=np.float64)
     wing = np.array(Palette.BIRD_WING, dtype=np.float64)
-    wing_tip = np.array(Palette.BIRD_TIP, dtype=np.float64)
+    wing_inner = np.array(Palette.BIRD_TIP, dtype=np.float64)
     beak = np.array(Palette.BIRD_BEAK, dtype=np.float64)
 
     triangles: list[np.ndarray] = []
@@ -63,16 +69,19 @@ def build_bird_mesh(flock, time: float) -> MeshData:
     add((tail, bottom, right_p), body * 0.78)
     add((tail, left, bottom), body * 0.78)
 
+    # Two-joint wings: the hand follows the arm with a delay, so the wing folds
+    # like a real one instead of hinging as a stiff plate.
     for sign in (-1.0, 1.0):
-        shoulder = pos + right * (0.08 * s * sign) + up * (0.03 * s)
-        mid = (pos + right * (0.48 * s * sign)
-               + up * ((0.10 + 0.18 * flap) * s)[:, None]
-               - forward * (0.06 * s))
-        tip = (pos + right * (0.98 * s * sign)
-               + up * ((0.04 + 0.48 * flap) * s)[:, None]
-               - forward * (0.14 * s))
-        add((shoulder, mid, tip), wing)
-        add((mid, tip, pos - forward * (0.18 * s)), wing_tip if sign > 0 else wing * 1.08)
+        out = right * (s * sign)
+        shoulder_f = pos + out * 0.07 + forward * (0.13 * s) + up * (0.04 * s)
+        shoulder_b = pos + out * 0.07 - forward * (0.16 * s) + up * (0.03 * s)
+        wrist = pos + out * 0.52 + up * (arm * s)[:, None]
+        wrist_f = wrist + forward * (0.16 * s)
+        wrist_b = wrist - forward * (0.10 * s)
+        tip = pos + out * 1.10 + up * ((arm + hand) * s)[:, None] - forward * (0.16 * s)
+        add((shoulder_f, wrist_f, wrist_b), wing_inner)
+        add((shoulder_f, wrist_b, shoulder_b), wing_inner * 0.92)
+        add((wrist_f, tip, wrist_b), wing)
 
     add((nose, head, left), body)
     add((nose, right_p, head), body)

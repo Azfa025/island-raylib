@@ -11,11 +11,13 @@ import math
 import numpy as np
 
 from config import Palette, SplineConfig
-from core.geometry import MeshBuilder, MeshData, jitter
+from core.geometry import SUN_DIR, MeshBuilder, MeshData, concat_meshes, jitter
 from core.terrain import wave_height
 from modules.spline import CatmullRomPath
 
 TRIM = (205, 166, 92)
+SAIL_Z = 0.30     # plane of the mainsail
+FLAG_Z = 0.24     # the mast, where the flag is attached
 
 
 def _ship_route() -> np.ndarray:
@@ -43,6 +45,7 @@ class Ship:
         self.wake: list[np.ndarray] = []
         self.time = 0.0
         self.mesh = build_ship_mesh(seed=seed)
+        self._sail, self._jib, self._flag = _build_cloth()
         self._last_wake = None
         self._last_progress = 0.0
         self.update(0.0)
@@ -89,6 +92,21 @@ class Ship:
             self._last_wake = wake_point
             if len(self.wake) > 52:
                 self.wake.pop(0)
+
+    @property
+    def cloth_mesh(self) -> MeshData:
+        """Sails breathe by scaling their billow; the flag carries a travelling wave."""
+        t = self.time
+        breathe = 1.0 + 0.16 * math.sin(1.6 * t) + 0.06 * math.sin(4.3 * t)
+        cloth = concat_meshes([self._sail, self._jib, self._flag])
+        x, z = cloth.vertices[:, 0], cloth.vertices[:, 2]
+        sail_end = self._sail.vertex_count
+        flag_start = sail_end + self._jib.vertex_count
+        z[:sail_end] = SAIL_Z + (z[:sail_end] - SAIL_Z) * breathe
+        x[sail_end:flag_start] *= breathe
+        reach = z[flag_start:] - FLAG_Z
+        x[flag_start:] = 0.22 * reach * np.sin(11.0 * reach - 9.0 * t)
+        return cloth
 
     @property
     def speed_value(self) -> float:
@@ -228,52 +246,12 @@ def _build_superstructure(builder: MeshBuilder, rng: np.random.Generator) -> Non
     builder.add_cylinder((0.0, 3.02, 0.24), (0.0, 3.20, 0.24), 0.012, 0.008,
                          4, Palette.ROPE, caps=False)
 
-    # square mainsail with billow
-    cols, rows = 6, 6
-    top_y, bottom_y = 2.46, 1.36
-    for rj in range(rows):
-        for ci in range(cols):
-            u0, u1 = ci / cols, (ci + 1) / cols
-            v0, v1 = rj / rows, (rj + 1) / rows
-            points = []
-            for (u, v) in ((u0, v0), (u1, v0), (u1, v1), (u0, v1)):
-                x = (u - 0.5) * (1.52 - 0.18 * v)
-                y = top_y + (bottom_y - top_y) * v
-                billow = 0.24 * math.sin(math.pi * u) * math.sin(math.pi * (v * 0.9 + 0.05))
-                z = 0.30 + billow
-                points.append(np.array([x, y, z]))
-            if rj == 3:
-                color = Palette.SAIL_STRIPE
-            elif ci == 2:
-                color = Palette.SAIL_SHADE
-            else:
-                color = Palette.SAIL
-            builder.add_quad(*points, color, normal_hint=(0.1, 0, 1))
-
-    # triangular jib
-    mast_top = np.array([0.0, 2.95, 0.34])
-    bowsprit_tip = np.array([0.0, 0.95, 2.72])
-    bow_deck = np.array([0.0, 0.42, 1.82])
-    mid = np.array([0.18, 1.75, 1.72])
-    builder.add_triangle(mast_top, bowsprit_tip, mid, Palette.SAIL_SHADE,
-                         normal_hint=(1, 0, 0))
-    builder.add_triangle(mast_top, mid, bow_deck, Palette.SAIL,
-                         normal_hint=(1, 0, 0))
-    builder.add_triangle(bow_deck, mid, bowsprit_tip, Palette.SAIL,
-                         normal_hint=(1, 0, 0))
-
     # bowsprit
     builder.add_cylinder((0.0, 0.38, 1.72), (0.0, 1.00, 2.80), 0.055, 0.028,
                          6, Palette.WOOD, caps=True)
     # bow figurehead
     builder.add_ellipsoid((0.0, 0.60, 1.98), (0.09, 0.16, 0.10), TRIM,
                           segments=6, rings=4)
-
-    # flag
-    flag_pole_top = np.array([0.0, 3.20, 0.24])
-    builder.add_triangle(flag_pole_top, flag_pole_top + np.array([0.0, -0.20, 0.0]),
-                         flag_pole_top + np.array([0.0, -0.09, 0.48]),
-                         Palette.FLAG, normal_hint=(0, 0, 1), shade=False)
 
     # rigging
     rope_targets = [
@@ -300,6 +278,52 @@ def build_ship_mesh(seed: int = 71) -> MeshData:
     _build_hull(builder, rng)
     _build_superstructure(builder, rng)
     return builder.build()
+
+
+def _build_cloth() -> tuple[MeshData, MeshData, MeshData]:
+    """Mainsail, jib and flag.  They are separate so that `cloth_mesh` can move them."""
+    sail, jib, flag = MeshBuilder(), MeshBuilder(), MeshBuilder()
+
+    # square mainsail, billowing towards +z
+    cols, rows = 8, 8
+
+    def sail_point(u: float, v: float) -> np.ndarray:
+        billow = 0.30 * math.sin(math.pi * u) * math.sin(math.pi * (v * 0.9 + 0.05))
+        return np.array([(u - 0.5) * (1.52 - 0.18 * v), 2.46 - 1.10 * v, SAIL_Z + billow])
+
+    for r in range(rows):
+        for c in range(cols):
+            u0, u1, v0, v1 = c / cols, (c + 1) / cols, r / rows, (r + 1) / rows
+            color = Palette.SAIL_SHADE if c % 3 == 2 else Palette.SAIL
+            if r in (3, 4):
+                color = Palette.SAIL_STRIPE
+            sail.add_quad(sail_point(u0, v0), sail_point(u1, v0), sail_point(u1, v1),
+                          sail_point(u0, v1), color, normal_hint=SUN_DIR)
+
+    # triangular jib between the mast top and the bowsprit, billowing towards +x
+    top, tack, clew = (np.array(p) for p in ((0.0, 2.95, 0.34), (0.0, 0.98, 2.72),
+                                             (0.0, 0.62, 0.95)))
+
+    def jib_point(u: float, v: float) -> np.ndarray:
+        point = top + ((tack - top) * (1.0 - u) + (clew - top) * u) * v
+        point[0] = 0.24 * math.sin(math.pi * u) * math.sin(math.pi * v * 0.85)
+        return point
+
+    for r in range(rows):
+        for c in range(4):
+            u0, u1, v0, v1 = c / 4, (c + 1) / 4, r / rows, (r + 1) / rows
+            jib.add_quad(jib_point(u0, v0), jib_point(u1, v0), jib_point(u1, v1),
+                         jib_point(u0, v1), Palette.SAIL_STRIPE if r == rows - 2 else Palette.SAIL,
+                         normal_hint=SUN_DIR)
+
+    # tapering pennant, flat at rest
+    strips = 8
+    for i in range(strips):
+        z0, z1 = FLAG_Z + 0.62 * i / strips, FLAG_Z + 0.62 * (i + 1) / strips
+        h0, h1 = 0.13 * (1.0 - i / strips), 0.13 * (1.0 - (i + 1) / strips)
+        flag.add_quad((0.0, 3.07 + h0, z0), (0.0, 3.07 - h0, z0), (0.0, 3.07 - h1, z1),
+                      (0.0, 3.07 + h1, z1), Palette.FLAG, shade=False)
+    return sail.build(), jib.build(), flag.build()
 
 
 def build_wake_mesh(ship: Ship) -> MeshData:

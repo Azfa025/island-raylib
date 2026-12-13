@@ -99,8 +99,8 @@ def run_window(seed: int, screenshot: str | None, frames: int, show_help: bool) 
         return 1
 
     camera = FlyCamera.looking_at(
-        position=(-7.0, 7.5, 17.0),
-        target=(0.0, 1.2, 0.0),
+        position=(-7.5, 7.2, 19.0),
+        target=(-1.6, 3.0, 0.0),
         speed=6.2,
         fov=48.0,
     )

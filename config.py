@@ -47,11 +47,14 @@ class Palette:
     TRUNK_RING = (159, 116, 74)
     COCONUT = (94, 68, 40)
     COCONUT_LIGHT = (124, 94, 56)
+    COCONUT_GREEN = (112, 142, 62)
 
     LEAF = (47, 150, 74)
     LEAF_LIGHT = (94, 191, 87)
     LEAF_DARK = (28, 105, 57)
     LEAF_TIP = (170, 214, 104)
+    LEAF_RIB = (158, 176, 92)
+    LEAF_DRY = (172, 128, 70)
 
     WOOD = (112, 69, 41)
     WOOD_DARK = (77, 46, 30)
@@ -131,6 +134,7 @@ class SpringConfig:
     stiffness: float = 250.0
     bend_stiffness: float = 70.0
     root_stiffness: float = 260.0
+    shape_stiffness: float = 16.0   # pulls a frond back to its grown arch
     damping: float = 1.45
     mass: float = 0.28
     gravity: float = -1.9
@@ -139,6 +143,10 @@ class SpringConfig:
     substeps: int = 3
     max_velocity: float = 26.0
     max_displacement: float = 6.0
+    # the trunk is one damped spring: x'' = -k x - c x' + gain * wind
+    trunk_stiffness: float = 5.0
+    trunk_damping: float = 0.7
+    trunk_wind_gain: float = 1.1
 
 
 @dataclass(frozen=True)

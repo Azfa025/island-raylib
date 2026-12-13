@@ -22,7 +22,8 @@ from environment.beach import build_beach_mesh, build_diorama_base
 from environment.birds import build_bird_mesh
 from environment.campfire import build_smoke_puffs
 from environment.clouds import build_cloud_mesh
-from environment.palm import build_leaf_mesh
+from environment.grass import Grass
+from environment.palm import build_leaf_mesh, build_palm_shadow
 from environment.ship import build_wake_mesh
 from modules.particles import FLAME, SPARK
 
@@ -130,15 +131,22 @@ class Renderer:
             "base": build_diorama_base(config.world),
             "beach": build_beach_mesh(config.world),
             "clouds": build_cloud_mesh(),
-            "palm": simulation.palm.trunk_mesh,
             "campfire": simulation.campfire.mesh,
-            "flame": simulation.campfire.flame_mesh,
             "ship": simulation.ship.mesh,
         }
         self.static = {name: GpuMesh(mesh, self.material) for name, mesh in static.items()}
         self.ocean = GpuMesh(simulation.ocean.mesh, self.material, dynamic=True)
-        self.leaves = GpuMesh(build_leaf_mesh(simulation.palm), self.material, dynamic=True)
+        leaves = build_leaf_mesh(simulation.palm)
+        self.palm = GpuMesh(simulation.palm.trunk_mesh, self.material, dynamic=True)
+        self.leaves = GpuMesh(leaves, self.material, dynamic=True)
+        self.palm_shadow = GpuMesh(build_palm_shadow(simulation.palm, leaves),
+                                   self.material, dynamic=True)
         self.birds = GpuMesh(build_bird_mesh(simulation.flock, 0.0),
+                             self.material, dynamic=True)
+        self.grass_model = Grass(config.world)
+        self.grass = GpuMesh(self.grass_model.rest, self.material, dynamic=True)
+        self.cloth = GpuMesh(simulation.ship.cloth_mesh, self.material, dynamic=True)
+        self.flame = GpuMesh(simulation.campfire.flame_mesh_at(0.0, simulation.fire_wind),
                              self.material, dynamic=True)
 
     # --------------------------------------------------------------- resources
@@ -154,9 +162,9 @@ class Renderer:
     def close(self) -> None:
         for mesh in self.static.values():
             mesh.unload()
-        self.ocean.unload()
-        self.leaves.unload()
-        self.birds.unload()
+        for mesh in (self.ocean, self.palm, self.leaves, self.palm_shadow, self.birds,
+                     self.grass, self.cloth, self.flame):
+            mesh.unload()
         pr.unload_texture(self.glow_texture)
         pr.unload_material(self.material)
         pr.enable_cursor()
@@ -168,8 +176,14 @@ class Renderer:
         sim = self.simulation
         # dynamic GPU data
         self.ocean.update(sim.ocean.mesh)
-        self.leaves.update(build_leaf_mesh(sim.palm))
+        leaves = build_leaf_mesh(sim.palm)
+        self.palm.update(sim.palm.trunk_mesh)
+        self.leaves.update(leaves)
+        self.palm_shadow.update(build_palm_shadow(sim.palm, leaves))
         self.birds.update(build_bird_mesh(sim.flock, sim.time))
+        self.grass.update(self.grass_model.mesh_at(sim.time, sim.fire_wind))
+        self.cloth.update(sim.ship.cloth_mesh)
+        self.flame.update(sim.campfire.flame_mesh_at(sim.time, sim.fire_wind))
 
         self.camera.position = pr.Vector3(*[float(v) for v in camera.position])
         self.camera.target = pr.Vector3(*[float(v) for v in camera.target()])
@@ -181,6 +195,7 @@ class Renderer:
         pr.begin_mode_3d(self.camera)
         pr.rl_disable_backface_culling()
         self._draw_opaque()
+        self._draw_palm_shadow()
         self._draw_wake()
         self._draw_smoke(camera.position)
         self._draw_fire_and_particles()
@@ -226,10 +241,14 @@ class Renderer:
         self.static["base"].draw()
         self.static["beach"].draw()
         self.ocean.draw()
+        self.grass.draw()
         self.static["campfire"].draw()
-        self.static["palm"].draw()
+        self.palm.draw()
         self._draw_ship()
+        pr.rl_push_matrix()
+        pr.rl_rotatef(0.5 * self.simulation.time, 0.0, 1.0, 0.0)   # slow drift
         self.static["clouds"].draw()
+        pr.rl_pop_matrix()
         self.leaves.draw()
         self.birds.draw()
 
@@ -242,9 +261,17 @@ class Renderer:
         pr.rl_rotatef(math.degrees(ship.pitch), 1.0, 0.0, 0.0)
         pr.rl_rotatef(math.degrees(ship.roll), 0.0, 0.0, 1.0)
         self.static["ship"].draw()
+        self.cloth.draw()
         pr.rl_pop_matrix()
 
     # --------------------------------------------------------------- transparent
+    def _draw_palm_shadow(self) -> None:
+        pr.begin_blend_mode(pr.BLEND_ALPHA)
+        pr.rl_disable_depth_mask()
+        self.palm_shadow.draw()
+        pr.rl_enable_depth_mask()
+        pr.end_blend_mode()
+
     def _draw_wake(self) -> None:
         wake = build_wake_mesh(self.simulation.ship)
         if wake.triangle_count == 0:
@@ -297,9 +324,7 @@ class Renderer:
         pr.rl_disable_depth_mask()
         pr.rl_push_matrix()
         pr.rl_translatef(float(fire_pos[0]), float(fire_pos[1]), float(fire_pos[2]))
-        pr.rl_rotatef(math.degrees(sim.time * 0.8) % 360.0, 0.0, 1.0, 0.0)
-        pr.rl_scalef(1.0, 0.94 + 0.10 * math.sin(sim.time * 9.0), 1.0)
-        self.static["flame"].draw()
+        self.flame.draw()
         pr.rl_pop_matrix()
         pr.end_blend_mode()
 
@@ -344,10 +369,7 @@ class Renderer:
                 p = particles.positions[idx[k]]
                 pr.draw_billboard(self.camera, self.glow_texture,
                                   pr.Vector3(float(p[0]), float(p[1]), float(p[2])),
-                                  float(size), pr.Color(int(np.clip(rgb[0], 0, 255)),
-                                                        int(np.clip(rgb[1], 0, 255)),
-                                                        int(np.clip(rgb[2], 0, 255)),
-                                                        alpha))
+                                  float(size), _color(rgb, alpha))
         pr.rl_enable_depth_mask()
         pr.end_blend_mode()
 
