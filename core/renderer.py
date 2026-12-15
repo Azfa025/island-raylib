@@ -158,9 +158,23 @@ class Renderer:
 
     # --------------------------------------------------------------- resources
     def _make_glow_texture(self):
-        image = pr.gen_image_color(64, 64, pr.BLANK)
-        pr.image_draw_circle_gradient(image, pr.Vector2(32.0, 32.0), 30.0, pr.WHITE,
-                                      pr.Color(255, 255, 255, 0))
+        size = 64
+        image = pr.gen_image_color(size, size, pr.BLANK)
+        if hasattr(pr, "image_draw_circle_gradient"):
+            pr.image_draw_circle_gradient(image, pr.Vector2(32.0, 32.0), 30.0, pr.WHITE,
+                                          pr.Color(255, 255, 255, 0))
+        else:
+            # Fallback for raylib < 6.2 (e.g. raylib 6.0.x), where
+            # ImageDrawCircleGradient is not yet exposed by pyray.
+            yy, xx = np.mgrid[0:size, 0:size]
+            dist = np.hypot(xx - 32.0, yy - 32.0)
+            alpha = np.clip(1.0 - dist / 30.0, 0.0, 1.0)
+            pixels = np.frombuffer(
+                ffi.buffer(image.data, size * size * 4), dtype=np.uint8
+            ).reshape((size, size, 4))
+            mask = alpha > 0.0
+            pixels[mask, :3] = 255
+            pixels[mask, 3] = np.round(alpha[mask] * 255.0).astype(np.uint8)
         texture = pr.load_texture_from_image(image)
         pr.set_texture_filter(texture, pr.TEXTURE_FILTER_BILINEAR)
         pr.unload_image(image)
