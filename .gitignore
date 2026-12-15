@@ -2,3 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 *.log
+
+# demo video kit: preview frames and rendered videos
+demo_video/preview/
+/Video_Demo_*.mp4

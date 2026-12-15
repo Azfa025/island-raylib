@@ -1,0 +1,3 @@
+# Extra packages for demo_video/record_demo.py only (the diorama itself needs none of them).
+# imageio-ffmpeg ships its own ffmpeg binary, so nothing else has to be installed.
+imageio-ffmpeg>=0.5

@@ -69,6 +69,17 @@ python tools\preview.py --out docs\preview.png --seconds 4
 This rasterises the exact same `MeshData` with a NumPy z-buffer. It is a
 development aid for machines without OpenGL and is not the interactive app.
 
+### Demo video (UAS)
+
+```powershell
+python -m pip install -r demo_video\requirements.txt
+python demo_video\record_demo.py
+```
+
+Records the narrated 2:46 demo video (every module and every interaction, with
+subtitles) to `Video_Demo_Tropical_Beach_Diorama.mp4`. See
+[demo_video/README.md](demo_video/README.md).
+
 ---
 
 ## 2. Controls
