@@ -87,13 +87,35 @@ The mouse is captured at startup. Press `TAB` to release or recapture it.
 | `H` | Show / hide the controls overlay |
 | `ESC` | Exit |
 
+**Module controls.** Each animation module has its own keys, and each one changes
+real simulation state, not only the picture. The current value is shown in the
+HUD (gold once it differs from `config.py`), and a short notice appears at the
+bottom of the screen after each key press. `1`/`2`, `7`/`8` and `9`/`0` repeat
+while held.
+
+| Input | Module | What changes in the simulation | Range |
+|---|---|---|---|
+| `1` / `2` | A - Spline | ship speed along the arc-length table (`Ship.speed`) | 0.25-4.0 m/s, step 0.25 |
+| `3` / `4` | C - Spring-mass | stiffness of every frond spring (structural, bending, root, shape memory) | x0.25, x0.5, x1, x1.5, x2 |
+| `G` | C - Spring-mass | gust: adds a velocity kick to every frond mass; the springs pull them back | 4.5 m/s at the tips |
+| `5` / `6` | D - Particles | emission rate of flames, sparks and embers | x0 (fire dies out) to x3 |
+| `7` / `8` | D - Boids | separation weight of the flock rules | 0-9, step 0.9 (default 3.6) |
+| `9` / `0` | F - Fluid | ambient wind of the grid; it also reaches the palm, the birds and the fire | -3 to +3 m/s, step 0.5 |
+| `BACKSPACE` | all | reset every module parameter to `config.py` | |
+
+The key mapping lives in `handle_module_keys()` in `main.py`; the methods it calls
+(`Simulation.adjust_ship_speed`, `adjust_spring_stiffness`, `gust_palm`,
+`adjust_fire`, `adjust_separation`, `adjust_wind`, `reset_controls`) are in
+`core/simulation.py` and are tested in `tests/test_controls.py`.
+
 W/S deliberately does **not** flatten the forward vector onto XZ. Looking down
 and pressing `W` descends as well as moves forward. The camera math and its unit
 tests are in `core/camera.py` and `tests/test_camera.py`.
 
 ![Controls overlay](docs/help.png)
 
-*The help overlay (`H`). The same screen also shows every required HUD metric.*
+*The help overlay (`H`) lists the camera keys and the module keys. The same
+screen also shows every required HUD metric and the current module values.*
 
 ---
 
@@ -148,7 +170,7 @@ UAS/
     ship.py                   ship mesh, moving sails/flag, route, buoyancy, wake
     birds.py                  batched low-poly bird triangles
     clouds.py                 distant cloud clusters
-  tests/                      49 unittest checks, no OpenGL required
+  tests/                      60 unittest checks, no OpenGL required
   tools/preview.py            NumPy software rasteriser
   docs/screenshot.png         actual raylib capture
   docs/help.png               controls overlay
@@ -329,6 +351,11 @@ The mathematical effect is verified by unit tests (wind changes bird velocity,
 ship avoidance increases distance, wind changes the leaf equilibrium) and by the
 headless integration test.
 
+The wind key (`9`/`0`, module F) makes these interactions visible during a demo:
+reversing the ambient wind turns the smoke, bends the palm crown the other way,
+drags the flames and shifts the flock, because all of them read the same fluid
+grid.
+
 ---
 
 ## 7. Debug interface
@@ -339,24 +366,36 @@ The left HUD is always drawn; `H` toggles the larger controls help panel.
 |---|---|
 | GLOBAL | FPS, frame time (ms), simulation total (ms), camera position |
 | SPLINE | ship speed, path progress bar and percentage |
-| PARTICLES | active particle count |
-| BOIDS | bird count, average flock velocity vector |
-| FLUID | grid resolution (56 x 28), per-step time (ms) |
-| SPRING-MASS | maximum frond displacement (m) |
+| PARTICLES | active particle count, emission rate multiplier |
+| BOIDS | bird count, average flock velocity vector, separation weight / nearest-neighbour distance |
+| FLUID | grid resolution (56 x 28), per-step time (ms), ambient wind |
+| SPRING-MASS | maximum frond displacement (m), frond stiffness multiplier and `k` |
 | INTERACTIONS | sampled wind at the fire, and live status of the three interactions |
 
-A crosshair, title chip and compact control hint complete the overlay.
+Each group header also names its module keys (for example `keys 1 / 2`), and a
+value changed with those keys is drawn in gold. A crosshair, title chip, compact
+control hint and a short notice after each module key complete the overlay.
 
 ---
 
 ## 8. Performance
 
-Measured on Windows 11, AMD Radeon integrated graphics, 1280x720, no MSAA:
+The frame rate depends on the laptop. At 1280x720 with no MSAA:
 
-* Headless simulation: **6.72 ms/frame** over 480 steps
-  (fluid 1.88, palm 0.99, boids 0.94, ocean 2.33, particles 0.46, ship 0.11 ms;
-  timings vary with host load).
-* Live window: about 20-24 ms per frame (roughly 40-50 FPS), limited by the CPU.
+| Machine | Live frame rate |
+|---|---|
+| Laptops of two team members | steady **60 FPS** (the `TARGET_FPS` cap) |
+| Laptop with AMD Radeon integrated graphics, on battery, Balanced power plan | about **45 FPS** (22.3 ms mean frame, 25.8 ms p95, measured over 13 s) |
+
+The program is the same on all three machines, so the lower rate comes from the
+weaker laptop, not from the code. On that laptop:
+
+* Headless simulation: **6.7-9.6 ms/frame** depending on host load
+  (for example fluid 1.88, palm 0.99, boids 0.94, ocean 2.33, particles 0.46,
+  ship 0.11 ms over 480 steps).
+* The rest of the 22 ms frame is drawing and uploading the dynamic meshes
+  (ocean, fronds, birds, grass, sails, flames) every frame, which costs more on
+  integrated graphics and a CPU in battery mode.
 * Startup static mesh build is about 1.5 s.
 
 Optimisations used:
@@ -371,7 +410,8 @@ Optimisations used:
 * max frame dt clamped to 1/30 s and fluid substepped to preserve stability.
 
 Performance varies with the host load and GPU. The HUD is the authoritative live
-measurement.
+measurement. For a live demo, use one of the laptops that reach 60 FPS, or plug
+the weaker laptop into its charger and select the best-performance power mode.
 
 ---
 
@@ -382,7 +422,8 @@ cd D:\Kuliah\animasi_komputer\UAS
 python -m unittest discover -s tests -v
 ```
 
-**49 tests pass** (about 5 s) and require no window or GPU:
+**60 tests pass** (about 55 s; most of it is `test_controls.py`, which runs
+several short simulations) and require no window or GPU:
 
 | Test file | What is checked |
 |---|---|
@@ -394,6 +435,7 @@ python -m unittest discover -s tests -v
 | `test_boids.py` | flock stability/polarisation, separation pushes apart, alignment turns headings, wind changes velocity, ship avoidance |
 | `test_fluid.py` | injection, smoke rise, pressure projection reduces divergence, 1200-step stability, low-frame-rate stability, directional wind, vectorised/scalar sampler agreement, dt accumulation |
 | `test_simulation.py` | full 2-second integration, finite state, metrics present, ship path movement, fluid->palm and fluid->boid wind path, dynamic leaf/bird mesh builds |
+| `test_controls.py` | every module key: ship speed changes the distance travelled, softer fronds bend further, the gust kicks and the springs recover, emission scale changes the particle count (x0 lets the fire die out), separation weight changes bird spacing, reversed wind reaches the fire and the palm, reset restores `config.py`, and the key mapping in `main.py` |
 
 Additional manual verification: the live raylib window was launched and captured
 with `--screenshot ... --frames 120 --no-help`; the resulting `docs/screenshot.png`
@@ -473,9 +515,13 @@ python main.py --screenshot docs\shot.png --frames 60 --no-help
 ```
 
 **FPS below 60**
-Close other GPU/CPU-heavy applications, use the default 1280x720 window, and
-ensure raylib 6.2.0.0 is installed. The HUD's `Simulation` line separates CPU
-simulation from rendering. MSAA is intentionally disabled for Intel UHD.
+This happens on lower-end laptops; two of the team's laptops run at a steady
+60 FPS and one with integrated graphics runs at about 45 FPS (see section 8).
+Plug in the charger and choose the best-performance power mode (laptops slow
+down on battery), close other GPU/CPU-heavy applications, use the default
+1280x720 window, and ensure raylib 6.2.0.0 is installed. The HUD's `Simulation`
+line separates CPU simulation from rendering. MSAA is intentionally disabled
+for integrated graphics.
 
 **The program exits on close**
 That is the explicit `os._exit` teardown workaround described above; all meshes,

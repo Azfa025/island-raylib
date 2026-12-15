@@ -205,11 +205,17 @@ class PalmLeafSystem:
         self.area = 1.0 - 0.42 * np.arange(node_count) / max(self.segments, 1)
         self.area[0] = 0.0
         self.area_col = self.area[None, :, None]
+        self.set_params(params)
+        self._turbulence = np.zeros_like(self.positions)
+        self._displacement = 0.0
+
+    def set_params(self, params: SpringConfig) -> None:
+        """Swap the spring constants while running (the user's stiffness keys)."""
+        self.params = params
+        node_count = self.segments + 1
         # shape memory is strongest at the stem and weakest at the tip
         self.shape_gain = (params.shape_stiffness
                            * (1.0 - 0.75 * np.arange(1, node_count) / self.segments))[None, :, None]
-        self._turbulence = np.zeros_like(self.positions)
-        self._displacement = 0.0
 
     # ------------------------------------------------------------------- update
     def update(self, dt: float, wind_fn, time: float, offset=(0.0, 0.0, 0.0)) -> None:
@@ -271,6 +277,18 @@ class PalmLeafSystem:
 
         delta = self.positions[:, 1:] - target[:, 1:]
         self._displacement = float(np.max(np.sqrt(np.einsum("lij,lij->li", delta, delta))))
+
+    def apply_impulse(self, velocity) -> None:
+        """Kick every free mass with a velocity (the user's "gust" key).
+
+        The kick grows from the stem to the tip, like a push on the leaf
+        blades.  Nothing else is touched: the springs pull each frond back to
+        its arch and the damping lets the oscillation die out, so the key shows
+        the spring-mass response directly.
+        """
+        kick = np.asarray(velocity, dtype=np.float64)
+        weight = (np.arange(1, self.segments + 1, dtype=np.float64) / self.segments)
+        self.velocities[:, 1:] += weight[None, :, None] * kick
 
     @property
     def max_displacement(self) -> float:

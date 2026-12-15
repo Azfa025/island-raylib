@@ -28,6 +28,45 @@ def _fmt_vec(v) -> str:
     return f"({v[0]:6.2f}, {v[1]:6.2f}, {v[2]:6.2f})"
 
 
+def handle_module_keys(pr, sim: Simulation) -> str | None:
+    """One keyboard control per animation module (listed in the H overlay).
+
+    Holding a +/- key repeats it.  Returns a short message for the on-screen
+    notice, or None when no module key was pressed this frame.
+    """
+    def hit(key, repeat=True) -> bool:
+        return pr.is_key_pressed(key) or (repeat and pr.is_key_pressed_repeat(key))
+
+    # A - spline: ship speed
+    if hit(pr.KEY_ONE) or hit(pr.KEY_TWO):
+        step = sim.SHIP_SPEED_STEP if pr.is_key_down(pr.KEY_TWO) else -sim.SHIP_SPEED_STEP
+        return f"[A] Ship speed  {sim.adjust_ship_speed(step):.2f} m/s"
+    # C - spring-mass: frond stiffness, and a gust that kicks the fronds
+    if hit(pr.KEY_THREE, False) or hit(pr.KEY_FOUR, False):
+        scale = sim.adjust_spring_stiffness(1 if pr.is_key_down(pr.KEY_FOUR) else -1)
+        k = sim.palm.leaf_system.params.stiffness
+        return f"[C] Frond stiffness  x{scale:.2f}  (k = {k:.0f})"
+    if hit(pr.KEY_G, False):
+        sim.gust_palm()
+        return "[C] Gust: fronds kicked, springs pull them back"
+    # D - particles: emission rate
+    if hit(pr.KEY_FIVE, False) or hit(pr.KEY_SIX, False):
+        scale = sim.adjust_fire(1 if pr.is_key_down(pr.KEY_SIX) else -1)
+        return f"[D] Fire emission  x{scale:.1f}"
+    # D - boids: separation weight
+    if hit(pr.KEY_SEVEN) or hit(pr.KEY_EIGHT):
+        step = sim.SEPARATION_STEP if pr.is_key_down(pr.KEY_EIGHT) else -sim.SEPARATION_STEP
+        return f"[D] Boid separation weight  {sim.adjust_separation(step):.1f}"
+    # F - fluid: ambient wind (also reaches the palm, birds and flames)
+    if hit(pr.KEY_NINE) or hit(pr.KEY_ZERO):
+        step = sim.WIND_STEP if pr.is_key_down(pr.KEY_ZERO) else -sim.WIND_STEP
+        return f"[F] Ambient wind  {sim.adjust_wind(step):+.2f} m/s"
+    if hit(pr.KEY_BACKSPACE, False):
+        sim.reset_controls()
+        return "Module parameters reset to config.py"
+    return None
+
+
 def run_headless(seconds: float, seed: int) -> int:
     sim = Simulation(seed=seed)
     sim.warmup(1.0)
@@ -127,6 +166,9 @@ def run_window(seed: int, screenshot: str | None, frames: int, show_help: bool) 
                         pr.disable_cursor()
                     else:
                         pr.enable_cursor()
+                message = handle_module_keys(pr, simulation)
+                if message:
+                    renderer.notify(message)
 
             mouse_dx = mouse_dy = 0.0
             if interactive and mouse_captured:

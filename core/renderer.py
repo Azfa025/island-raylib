@@ -148,6 +148,13 @@ class Renderer:
         self.cloth = GpuMesh(simulation.ship.cloth_mesh, self.material, dynamic=True)
         self.flame = GpuMesh(simulation.campfire.flame_mesh_at(0.0, simulation.fire_wind),
                              self.material, dynamic=True)
+        self._notice = ""
+        self._notice_until = 0.0
+
+    def notify(self, text: str, seconds: float = 2.2) -> None:
+        """Show a short message about a module control at the bottom centre."""
+        self._notice = text
+        self._notice_until = pr.get_time() + seconds
 
     # --------------------------------------------------------------- resources
     def _make_glow_texture(self):
@@ -386,8 +393,16 @@ class Renderer:
                   show_help: bool) -> None:
         sim = self.simulation
         metrics = sim.metrics()
+        controls = sim.controls()
+        changed = controls["changed"]
+
+        def live(key: str) -> pr.Color:
+            # a module value the user changed with its key is drawn in gold
+            return GOLD if changed[key] else TEXT
+
         x, y, w = 18, 18, 336
-        h = 566
+        h = 642
+        right = x + w - 16
         self._panel(x, y, w, h)
         pr.draw_text("TROPICAL BEACH DIORAMA", x + 16, y + 12, 18, GOLD)
         pr.draw_text("UAS COMPUTER ANIMATION", x + 16, y + 33, 12, TEXT_DIM)
@@ -406,36 +421,46 @@ class Renderer:
 
         # SPLINE
         cursor_y += 4
-        cursor_y = self._section("SPLINE", x + 16, cursor_y)
+        cursor_y = self._section("SPLINE", x + 16, cursor_y, "keys 1 / 2", right)
         cursor_y = self._line("Ship speed", f"{metrics['ship_speed']:.2f} m/s",
-                              x + 16, cursor_y, w)
+                              x + 16, cursor_y, w, live("ship_speed"))
         cursor_y = self._progress("Path progress", metrics["ship_progress"],
                                   x + 16, cursor_y, w - 32)
 
         # PARTICLES
         cursor_y += 4
-        cursor_y = self._section("PARTICLES", x + 16, cursor_y)
+        cursor_y = self._section("PARTICLES", x + 16, cursor_y, "keys 5 / 6", right)
         cursor_y = self._line("Active", f"{metrics['particles']}", x + 16, cursor_y, w)
+        cursor_y = self._line("Emission rate", f"x{controls['fire_scale']:.1f}",
+                              x + 16, cursor_y, w, live("fire_scale"))
 
         # BOIDS
         cursor_y += 4
-        cursor_y = self._section("BOIDS", x + 16, cursor_y)
+        cursor_y = self._section("BOIDS", x + 16, cursor_y, "keys 7 / 8", right)
         cursor_y = self._line("Birds", f"{metrics['birds']}", x + 16, cursor_y, w)
         v = metrics["flock_velocity"]
         cursor_y = self._line("Avg velocity", f"{v[0]:5.2f} {v[1]:5.2f} {v[2]:5.2f}",
                               x + 16, cursor_y, w)
+        cursor_y = self._line("Separation / nearest",
+                              f"{controls['separation']:.1f} / {metrics['nearest_bird']:.2f} m",
+                              x + 16, cursor_y, w, live("separation"))
 
         # FLUID
         cursor_y += 4
-        cursor_y = self._section("FLUID", x + 16, cursor_y)
+        cursor_y = self._section("FLUID", x + 16, cursor_y, "keys 9 / 0", right)
         cursor_y = self._line("Grid", metrics["fluid_grid"], x + 16, cursor_y, w)
         cursor_y = self._line("Step", f"{metrics['fluid_ms']:.2f} ms", x + 16, cursor_y, w)
+        cursor_y = self._line("Ambient wind", f"{controls['wind']:+.2f} m/s",
+                              x + 16, cursor_y, w, live("wind"))
 
         # SPRING-MASS
         cursor_y += 4
-        cursor_y = self._section("SPRING-MASS", x + 16, cursor_y)
+        cursor_y = self._section("SPRING-MASS", x + 16, cursor_y, "keys 3 / 4, G", right)
         cursor_y = self._line("Max displacement", f"{metrics['leaf_displacement']:.2f} m",
                               x + 16, cursor_y, w)
+        cursor_y = self._line("Frond stiffness",
+                              f"x{controls['spring_scale']:.2f}  k {controls['spring_k']:.0f}",
+                              x + 16, cursor_y, w, live("spring_scale"))
 
         # INTERACTIONS (state indicators)
         cursor_y += 4
@@ -448,11 +473,28 @@ class Renderer:
 
         # title / footer chips
         self._title_chip()
-        pr.draw_text("WASD move   Q/E vertical   SHIFT boost   H help   ESC exit",
+        pr.draw_text("WASD move   Q/E vertical   SHIFT boost   1-0, G module keys   "
+                     "H help   ESC exit",
                      20, WINDOW_HEIGHT - 30, 14, pr.Color(230, 240, 240, 185))
         self._crosshair()
         if show_help:
             self._draw_help()
+        self._draw_notice()
+
+    def _draw_notice(self) -> None:
+        remaining = self._notice_until - pr.get_time()
+        if not self._notice or remaining <= 0.0:
+            return
+        alpha = min(1.0, remaining / 0.4)
+        size = 18
+        width = pr.measure_text(self._notice, size)
+        x = (WINDOW_WIDTH - width) // 2
+        y = WINDOW_HEIGHT - 86
+        pr.draw_rectangle_rounded(pr.Rectangle(x - 18, y - 10, width + 36, size + 20),
+                                  0.45, 8, pr.Color(7, 18, 27, int(225 * alpha)))
+        pr.draw_rectangle_rounded_lines(pr.Rectangle(x - 18, y - 10, width + 36, size + 20),
+                                        0.45, 8, pr.Color(246, 197, 110, int(160 * alpha)))
+        pr.draw_text(self._notice, x, y, size, pr.Color(246, 197, 110, int(255 * alpha)))
 
     def _title_chip(self) -> None:
         text = "ONE PALM  |  ONE PURPLE FIRE  |  ONE SHIP  |  A FLOCK"
@@ -466,9 +508,12 @@ class Renderer:
         pr.draw_rectangle_rounded(pr.Rectangle(x, y, w, h), 0.035, 10, PANEL)
         pr.draw_rectangle_rounded_lines(pr.Rectangle(x, y, w, h), 0.035, 10, PANEL_LINE)
 
-    def _section(self, label: str, x: float, y: float) -> float:
+    def _section(self, label: str, x: float, y: float, keys: str | None = None,
+                 right: float | None = None) -> float:
         pr.draw_text(label, int(x), int(y), 12, ACCENT)
         pr.draw_line(int(x), int(y + 17), int(x + 40), int(y + 17), ACCENT)
+        if keys and right is not None:
+            pr.draw_text(keys, int(right - pr.measure_text(keys, 12)), int(y), 12, GOLD)
         return y + 24
 
     def _line(self, label: str, value: str, x: float, y: float, width: float,
@@ -498,13 +543,7 @@ class Renderer:
         pr.draw_line(cx, cy + 5, cx, cy + 10, pr.Color(255, 255, 255, 120))
 
     def _draw_help(self) -> None:
-        w, h = 360, 382
-        x = WINDOW_WIDTH - w - 18
-        y = 64
-        self._panel(x, y, w, h)
-        pr.draw_text("CONTROLS", x + 18, y + 14, 16, GOLD)
-        pr.draw_line(x + 18, y + 38, x + w - 18, y + 38, PANEL_LINE)
-        rows = [
+        camera_rows = [
             ("W / S", "Fly forward / backward along view"),
             ("A / D", "Strafe left / right"),
             ("Q / E", "Rise / descend on world Y"),
@@ -515,13 +554,33 @@ class Renderer:
             ("H", "Show / hide this help"),
             ("ESC", "Exit"),
         ]
-        cy = y + 52
-        for key, desc in rows:
-            pr.draw_text(key, x + 18, cy, 14, ACCENT)
-            pr.draw_text(desc, x + 110, cy, 14, TEXT)
-            cy += 23
-        cy += 8
-        pr.draw_text("W/S uses the full 3D forward vector,", x + 18, cy, 13, TEXT_DIM)
-        pr.draw_text("including its vertical component.", x + 18, cy + 18, 13, TEXT_DIM)
-        pr.draw_text("The simulation runs on one shared dt.", x + 18, cy + 42, 12,
+        module_rows = [
+            ("1 / 2", "A  Ship speed  - / +"),
+            ("3 / 4", "C  Frond stiffness  - / +"),
+            ("G", "C  Gust: kick the palm fronds"),
+            ("5 / 6", "D  Fire emission rate  - / +"),
+            ("7 / 8", "D  Boid separation weight  - / +"),
+            ("9 / 0", "F  Ambient wind  left / right"),
+            ("BKSP", "Reset all module parameters"),
+        ]
+        row_h = 21
+        w = 372
+        h = 52 + 22 + row_h * len(camera_rows) + 30 + row_h * len(module_rows) + 54
+        x = WINDOW_WIDTH - w - 18
+        y = 64
+        self._panel(x, y, w, h)
+        pr.draw_text("CONTROLS", x + 18, y + 14, 16, GOLD)
+        pr.draw_line(x + 18, y + 38, x + w - 18, y + 38, PANEL_LINE)
+        cy = y + 50
+        for title, rows in (("CAMERA", camera_rows), ("MODULES (change the simulation)",
+                                                      module_rows)):
+            pr.draw_text(title, x + 18, cy, 12, TEXT_DIM)
+            cy += 22
+            for key, desc in rows:
+                pr.draw_text(key, x + 18, cy, 14, ACCENT)
+                pr.draw_text(desc, x + 100, cy, 14, TEXT)
+                cy += row_h
+            cy += 8
+        pr.draw_text("Changed values turn gold in the HUD.", x + 18, cy, 13, TEXT_DIM)
+        pr.draw_text("The simulation runs on one shared dt.", x + 18, cy + 20, 12,
                      pr.Color(120, 145, 150, 220))
