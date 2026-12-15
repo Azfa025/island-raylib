@@ -38,6 +38,8 @@ class Simulation:
     SPRING_SCALES = (0.25, 0.5, 1.0, 1.5, 2.0)  # C: multiplies k of the fronds
     GUST_SPEED = 4.5                        # C: m/s kick at the frond tips
     FIRE_SCALES = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0)  # D: multiplies emission rates
+    FLAME_RESPONSE = 2.5                    # D: 1/s, how fast the flame follows the emission
+    FLAME_MAX = 1.25                        # D: visible flame size at high emission
     SEPARATION_RANGE = (0.0, 9.0)           # D: boid separation weight
     SEPARATION_STEP = 0.9
     WIND_RANGE = (-3.0, 3.0)                # F: ambient wind of the fluid, m/s
@@ -56,6 +58,10 @@ class Simulation:
                            palm_crown=self.palm.crown)
         self.ocean = Ocean(config.ocean)
         self.fire_wind = np.zeros(3)
+        # Visible size of the fire (0 = out, 1 = default).  It follows the emission
+        # scale smoothly, so x0 puts the fire out over about a second instead of
+        # only stopping the particles; it also feeds the smoke source of the grid.
+        self.flame_level = 1.0
         self.timings = {"fluid": 0.0, "ship": 0.0, "palm": 0.0,
                         "boids": 0.0, "particles": 0.0, "ocean": 0.0}
         self.total_ms = 0.0
@@ -70,7 +76,10 @@ class Simulation:
         self.time += dt
         t_start = _time.perf_counter()
 
+        self._update_flame(dt)
+
         start = _time.perf_counter()
+        self.fluid.source_strength = self.flame_level
         self.fluid.step(dt)
         self.timings["fluid"] = (_time.perf_counter() - start) * 1000.0
 
@@ -105,6 +114,13 @@ class Simulation:
         steps = max(1, int(seconds * fps))
         for _ in range(steps):
             self.update(1.0 / fps)
+
+    def _update_flame(self, dt: float) -> None:
+        scale = self.fire_scale
+        target = 0.0 if scale <= 0.0 else min(self.FLAME_MAX, float(np.sqrt(scale)))
+        self.flame_level += (target - self.flame_level) * (1.0 - np.exp(-self.FLAME_RESPONSE * dt))
+        if target == 0.0 and self.flame_level < 0.01:
+            self.flame_level = 0.0
 
     def _palm_wind(self, positions) -> np.ndarray:
         """Adapter: the fluid field is 2-D (x, y); the palm supplies 3-D points."""
@@ -230,5 +246,6 @@ class Simulation:
             "leaf_displacement": self.max_leaf_displacement,
             "total_ms": self.total_ms,
             "fire_wind": self.fire_wind.copy(),
+            "flame_level": self.flame_level,
             "nearest_bird": self.flock.nearest_neighbour_distance(),
         }

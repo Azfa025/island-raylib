@@ -89,6 +89,32 @@ class FireControlTests(unittest.TestCase):
         self.assertEqual(sim.fire_scale, 0.0)
         run(sim, 4.0)
         self.assertEqual(sim.particles.active_count, 0)
+        # the flame mesh, its glow and the smoke source go out with the particles
+        self.assertEqual(sim.flame_level, 0.0)
+        self.assertEqual(sim.fluid.source_strength, 0.0)
+
+    def test_flame_follows_the_emission_smoothly(self):
+        sim = fresh()
+        self.assertAlmostEqual(sim.flame_level, 1.0)
+        sim.adjust_fire(-10)
+        sim.update(1.0 / 60.0)
+        self.assertGreater(sim.flame_level, 0.9)          # no pop: it shrinks over time
+        run(sim, 1.5)
+        self.assertLess(sim.flame_level, 0.05)
+        sim.adjust_fire(2)                                # back to x1
+        run(sim, 2.5)
+        self.assertGreater(sim.flame_level, 0.97)
+        sim.adjust_fire(10)                               # x3: bigger, but bounded
+        run(sim, 3.0)
+        self.assertLessEqual(sim.flame_level, Simulation.FLAME_MAX + 1e-9)
+        self.assertGreater(sim.flame_level, 1.1)
+
+    def test_no_fire_means_no_new_smoke(self):
+        burning, out = fresh(), fresh()
+        out.adjust_fire(-10)
+        run(burning, 8.0)
+        run(out, 8.0)
+        self.assertLess(float(out.fluid.density.sum()), 0.25 * float(burning.fluid.density.sum()))
 
 
 class BoidControlTests(unittest.TestCase):
