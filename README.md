@@ -98,7 +98,7 @@ while held.
 | `1` / `2` | A - Spline | ship speed along the arc-length table (`Ship.speed`) | 0.25-4.0 m/s, step 0.25 |
 | `3` / `4` | C - Spring-mass | stiffness of every frond spring (structural, bending, root, shape memory) | x0.25, x0.5, x1, x1.5, x2 |
 | `G` | C - Spring-mass | gust: adds a velocity kick to every frond mass; the springs pull them back | 4.5 m/s at the tips |
-| `5` / `6` | D - Particles | emission rate of flames, sparks and embers | x0 (fire dies out) to x3 |
+| `5` / `6` | D - Particles | emission rate of flames, sparks and embers; the flame mesh, its glow and the smoke source follow it | x0 (fire dies out) to x3 |
 | `7` / `8` | D - Boids | separation weight of the flock rules | 0-9, step 0.9 (default 3.6) |
 | `9` / `0` | F - Fluid | ambient wind of the grid; it also reaches the palm, the birds and the fire | -3 to +3 m/s, step 0.5 |
 | `BACKSPACE` | all | reset every module parameter to `config.py` | |
@@ -170,7 +170,7 @@ UAS/
     ship.py                   ship mesh, moving sails/flag, route, buoyancy, wake
     birds.py                  batched low-poly bird triangles
     clouds.py                 distant cloud clusters
-  tests/                      60 unittest checks, no OpenGL required
+  tests/                      62 unittest checks, no OpenGL required
   tools/preview.py            NumPy software rasteriser
   docs/screenshot.png         actual raylib capture
   docs/help.png               controls overlay
@@ -422,7 +422,7 @@ cd D:\Kuliah\animasi_komputer\UAS
 python -m unittest discover -s tests -v
 ```
 
-**60 tests pass** (about 55 s; most of it is `test_controls.py`, which runs
+**62 tests pass** (about 60 s; most of it is `test_controls.py`, which runs
 several short simulations) and require no window or GPU:
 
 | Test file | What is checked |
@@ -435,7 +435,7 @@ several short simulations) and require no window or GPU:
 | `test_boids.py` | flock stability/polarisation, separation pushes apart, alignment turns headings, wind changes velocity, ship avoidance |
 | `test_fluid.py` | injection, smoke rise, pressure projection reduces divergence, 1200-step stability, low-frame-rate stability, directional wind, vectorised/scalar sampler agreement, dt accumulation |
 | `test_simulation.py` | full 2-second integration, finite state, metrics present, ship path movement, fluid->palm and fluid->boid wind path, dynamic leaf/bird mesh builds |
-| `test_controls.py` | every module key: ship speed changes the distance travelled, softer fronds bend further, the gust kicks and the springs recover, emission scale changes the particle count (x0 lets the fire die out), separation weight changes bird spacing, reversed wind reaches the fire and the palm, reset restores `config.py`, and the key mapping in `main.py` |
+| `test_controls.py` | every module key: ship speed changes the distance travelled, softer fronds bend further, the gust kicks and the springs recover, emission scale changes the particle count (x0 lets the fire die out: particles, flame mesh, glow and smoke source), the flame follows the emission smoothly, separation weight changes bird spacing, reversed wind reaches the fire and the palm, reset restores `config.py`, and the key mapping in `main.py` |
 
 Additional manual verification: the live raylib window was launched and captured
 with `--screenshot ... --frames 120 --no-help`; the resulting `docs/screenshot.png`

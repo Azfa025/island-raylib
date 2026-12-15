@@ -36,6 +36,7 @@ class FluidGrid:
         self.fire = np.asarray(fire_position, dtype=np.float64)
         self.origin_x = float(self.fire[0] - self.width * 0.5)
         self.origin_y = float(self.fire[1])
+        self.source_strength = 1.0   # set by the simulation from the size of the fire
         self.rng = np.random.default_rng(seed)
 
         self.u = np.full((self.ny, self.nx), config.ambient_wind, dtype=np.float64)
@@ -104,9 +105,11 @@ class FluidGrid:
         sy = max(0.36 / max(self.dy, 1e-6), 0.9)
         g = np.exp(-((self._xs - cx) ** 2) / (2.0 * sx * sx)
                    - ((self._yy - cy) ** 2) / (2.0 * sy * sy))
-        self.density += c.injection_rate * dt * g
+        # source_strength (0..~1.25) is the size of the fire: no fire, no new smoke
+        s = self.source_strength
+        self.density += c.injection_rate * s * dt * g
         self.density *= (1.0 - 0.15 * dt)
-        self.v += 1.35 * dt * g
+        self.v += 1.35 * s * dt * g
         self.u += (c.ambient_wind - self.u) * 0.35 * dt * g
         self.density = np.clip(self.density, 0.0, 4.0)
 

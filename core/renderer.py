@@ -338,26 +338,33 @@ class Renderer:
         pulse = 1.0 + 0.10 * math.sin(sim.time * 7.5) + 0.05 * math.sin(sim.time * 13.0)
         glow_pos = sim.campfire.glow_position
         fire_pos = sim.campfire.position
+        # flame_level follows the emission keys (5 / 6): x0 shrinks the flame and
+        # its glow to nothing, so the fire really goes out
+        level = float(sim.flame_level)
 
-        # The solid low-poly flame silhouette is alpha blended; the sparks and
-        # licks on top are additive so they glow without washing it out.
-        pr.begin_blend_mode(pr.BLEND_ALPHA)
         pr.rl_disable_depth_mask()
-        pr.rl_push_matrix()
-        pr.rl_translatef(float(fire_pos[0]), float(fire_pos[1]), float(fire_pos[2]))
-        self.flame.draw()
-        pr.rl_pop_matrix()
-        pr.end_blend_mode()
+        if level > 0.01:
+            # The solid low-poly flame silhouette is alpha blended; the sparks and
+            # licks on top are additive so they glow without washing it out.
+            pr.begin_blend_mode(pr.BLEND_ALPHA)
+            pr.rl_push_matrix()
+            pr.rl_translatef(float(fire_pos[0]), float(fire_pos[1]), float(fire_pos[2]))
+            pr.rl_scalef(level, level, level)
+            self.flame.draw()
+            pr.rl_pop_matrix()
+            pr.end_blend_mode()
 
         pr.begin_blend_mode(pr.BLEND_ADDITIVE)
-        pr.draw_billboard(self.camera, self.glow_texture,
-                          pr.Vector3(float(glow_pos[0]), float(glow_pos[1] + 0.55),
-                                     float(glow_pos[2])),
-                           2.10 * pulse, pr.Color(112, 52, 210, 58))
-        pr.draw_billboard(self.camera, self.glow_texture,
-                          pr.Vector3(float(glow_pos[0]), float(glow_pos[1] + 0.30),
-                                     float(glow_pos[2])),
-                           1.10 * pulse, pr.Color(190, 124, 255, 44))
+        if level > 0.01:
+            glow = min(1.0, level)
+            pr.draw_billboard(self.camera, self.glow_texture,
+                              pr.Vector3(float(glow_pos[0]), float(glow_pos[1] + 0.55 * level),
+                                         float(glow_pos[2])),
+                              2.10 * pulse * level, pr.Color(112, 52, 210, int(58 * glow)))
+            pr.draw_billboard(self.camera, self.glow_texture,
+                              pr.Vector3(float(glow_pos[0]), float(glow_pos[1] + 0.30 * level),
+                                         float(glow_pos[2])),
+                              1.10 * pulse * level, pr.Color(190, 124, 255, int(44 * glow)))
 
         particles = sim.particles
         idx = particles.active_indices()
